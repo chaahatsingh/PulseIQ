@@ -24,9 +24,18 @@ TestingSessionLocal = sessionmaker(bind=test_engine, autocommit=False, autoflush
 
 
 @pytest.fixture
-def client():
+def db_session():
     Base.metadata.create_all(bind=test_engine)
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=test_engine)
 
+
+@pytest.fixture
+def client(db_session):
     def override_get_db():
         db = TestingSessionLocal()
         try:
@@ -38,4 +47,3 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
-    Base.metadata.drop_all(bind=test_engine)

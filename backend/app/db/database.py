@@ -5,7 +5,7 @@ from app.config import settings
 
 engine = create_engine(
     settings.database_url,
-    echo=True
+    echo=settings.sql_echo
 )
 
 SessionLocal = sessionmaker(

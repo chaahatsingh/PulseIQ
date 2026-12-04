@@ -20,7 +20,7 @@ FastAPI · SQLAlchemy · Alembic · PostgreSQL · Docker — React/TypeScript fr
 docker compose up --build
 
 # Option B: backend on your machine, Postgres in Docker
-docker compose up -d postgres
+docker compose up -d postgres   # Postgres on localhost:5433
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements/requirements.txt
@@ -30,6 +30,21 @@ uvicorn app.main:app --reload
 ```
 
 API docs: http://localhost:8000/docs
+
+## Data ingestion
+
+Sources: Bluesky keyword search and news RSS feeds (configured in
+`backend/app/scrapers/sources_config.py`). Bluesky needs `BLUESKY_HANDLE` and an app password
+(`BLUESKY_APP_PASSWORD`) in `backend/.env`.
+
+```bash
+cd backend
+python -m app.ingest                 # run all sources once
+python -m app.ingest --source rss    # one source
+python -m app.worker                 # run every 30 min (INGEST_INTERVAL_MINUTES)
+```
+
+With Docker, `docker compose up` also starts the `worker` service.
 
 ## Tests
 

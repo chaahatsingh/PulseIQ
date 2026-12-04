@@ -1,4 +1,3 @@
-version: "3.9"
 
 services:
 
@@ -15,8 +14,30 @@ services:
     depends_on:
       - postgres
 
+    # Secrets (Bluesky credentials) come from .env at runtime instead of being baked into the image.
+    env_file: ./backend/.env
+
+    environment:
+      # Overrides the localhost URL in .env: inside Docker, Postgres is reached by service name.
+      DATABASE_URL: postgresql://pulseiq:pulseiq@postgres:5432/pulseiq
+
+  worker:
+    build: ./backend
+    container_name: pulseiq-worker
+    command: python -m app.worker
+
+    volumes:
+      - ./backend:/app
+
+    depends_on:
+      - postgres
+
+    env_file: ./backend/.env
+
     environment:
       DATABASE_URL: postgresql://pulseiq:pulseiq@postgres:5432/pulseiq
+
+    restart: unless-stopped
 
   postgres:
     image: postgres:16
@@ -29,7 +50,7 @@ services:
       POSTGRES_DB: pulseiq
 
     ports:
-      - "5432:5432"
+      - "5433:5432"  # host port 5433: 5432 is often taken by a local Postgres
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
