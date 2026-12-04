@@ -16,6 +16,9 @@ FastAPI · SQLAlchemy · Alembic · PostgreSQL · Docker — React/TypeScript fr
 ## Running locally
 
 ```bash
+cp .env.example .env                  # Postgres credentials for Docker Compose
+cp backend/.env.example backend/.env  # app settings (DB URL, Bluesky)
+
 # Option A: everything in Docker
 docker compose up --build
 
@@ -24,7 +27,6 @@ docker compose up -d postgres   # Postgres on localhost:5433
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements/requirements.txt
-cp .env.example .env
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
