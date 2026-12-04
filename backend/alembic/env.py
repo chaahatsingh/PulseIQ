@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 from app.db.base import Base
 from app.models.content import Content
+from app.models.topic import Topic
 from app.config import settings
 
 from alembic import context
@@ -15,7 +16,6 @@ config.set_main_option(
     "sqlalchemy.url",
     settings.database_url
 )
-
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:

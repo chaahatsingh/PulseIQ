@@ -1,9 +1,15 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
-from sqlalchemy import String, Text, DateTime
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import ForeignKey, String, Text, DateTime
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+
+
+def utc_now() -> datetime:
+    # Naive UTC timestamp, matching the existing timezone-less column.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class Content(Base):
@@ -25,4 +31,12 @@ class Content(Base):
 
     published_at: Mapped[datetime]
 
-    scraped_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    scraped_at: Mapped[datetime] = mapped_column(default=utc_now)
+    
+    topic_id: Mapped[int | None] = mapped_column(
+    ForeignKey("topics.id"),
+    nullable=True,
+ )
+    topic: Mapped["Topic"] = relationship(
+    back_populates="contents"
+    )
