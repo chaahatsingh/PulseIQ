@@ -41,8 +41,9 @@ def run_ingestion(
             with session_factory() as db:
                 result = ingest_posts(db, posts)
             logger.info(
-                "%s: fetched=%d saved=%d duplicates=%d",
+                "%s: fetched=%d saved=%d duplicates=%d non_english=%d",
                 source_name, result.fetched, result.saved, result.skipped_duplicates,
+                result.skipped_non_english,
             )
             results[source_name] = result
         except Exception:

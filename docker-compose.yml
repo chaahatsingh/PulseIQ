@@ -19,6 +19,7 @@ services:
     environment:
       # Overrides the localhost URL in .env: inside Docker, Postgres is reached by service name.
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ML_SERVICE_URL: http://ml-service:8001
 
   worker:
     build: ./backend
@@ -35,6 +36,27 @@ services:
 
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ML_SERVICE_URL: http://ml-service:8001
+
+    restart: unless-stopped
+
+  ml-service:
+    build: ./ml-service
+    container_name: pulseiq-ml
+
+    ports:
+      - "8001:8001"
+
+    volumes:
+      - ./ml-service:/app
+      - ml_models:/models  # model weights cache, survives rebuilds
+
+    healthcheck:
+      # slim image has no curl; first start downloads the model, hence the long start_period
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 300s
 
     restart: unless-stopped
 
@@ -57,3 +79,4 @@ services:
 
 volumes:
   postgres_data:
+  ml_models:

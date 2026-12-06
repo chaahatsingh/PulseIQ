@@ -1,0 +1,7 @@
+# CPU-only torch wheels (the default PyPI build bundles ~2 GB of CUDA libraries we don't need).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+transformers==5.26.0
+fastapi==0.139.0
+uvicorn==0.51.0
+pydantic==2.13.4

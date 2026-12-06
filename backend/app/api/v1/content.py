@@ -9,6 +9,7 @@ from app.crud.content import (
 )
 from app.db.dependencies import get_db
 from app.schemas.content import ContentCreate, ContentResponse
+from app.schemas.sentiment import SentimentLabel
 
 router = APIRouter(prefix="/content", tags=["content"])
 
@@ -29,9 +30,10 @@ def create_content_endpoint(content: ContentCreate, db: Session = Depends(get_db
 def list_content_endpoint(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    sentiment: SentimentLabel | None = Query(None, description="Only content with this sentiment"),
     db: Session = Depends(get_db),
 ):
-    return get_all_content(db, skip=skip, limit=limit)
+    return get_all_content(db, skip=skip, limit=limit, sentiment_label=sentiment)
 
 
 @router.get("/{content_id}", response_model=ContentResponse)

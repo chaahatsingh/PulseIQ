@@ -5,7 +5,7 @@ _Last updated: 2026-12-04_
 Roadmap (from PROJECT_BLUEPRINT.md): v0.1 Setup → v0.2 Data Pipeline → v0.3 Sentiment →
 v0.4 Analytics → v0.5 Dashboard → v1.0 Production.
 
-## Current status: v0.2 (Data Pipeline) — complete and verified live (uncommitted)
+## Current status: v0.4 (Analytics) — Phases A–D done (E: verify/commit pending); v0.3 + v0.4 work uncommitted
 
 ### v0.1 — done (commit c366549)
 - Docs (`docs/`), Docker (backend + Postgres 16), FastAPI app with `/api/v1` routers.
@@ -43,7 +43,94 @@ v0.4 Analytics → v0.5 Dashboard → v1.0 Production.
 - No retention policy — content table grows unbounded (~600 rows/run, ~29k/day at 30 min).
 - Topics are coarse (one per search/feed); real topic detection comes in v0.3.
 
-## Next: v0.3 — Sentiment Engine
-1. Decide: sentiment inside backend vs separate `ml-service` (blueprint suggests separate).
-2. Sentiment model (e.g. a Transformers model fine-tuned on social text) + `sentiment` columns/table.
-3. Score new content after ingestion; expose sentiment in content/topic endpoints.
+## In progress: v0.3 — Sentiment Engine
+Decisions: separate `ml-service` (keeps torch out of backend/worker); model
+`cardiffnlp/twitter-roberta-base-sentiment-latest`; results in a separate `content_sentiment`
+table (one row per content, stores model name so we can re-score later); scoring runs in
+batches after ingestion, so ingestion still works if ML is down.
+
+### Phase A — ml-service: done
+- `ml-service/app`: `POST /predict` (1–64 texts → label, score = P(pos)−P(neg), probabilities),
+  `GET /health`. Model loaded once at startup; masks @mentions/URLs like the model's training data.
+- Compose service `ml-service` on port 8001, weights cached in `ml_models` volume (~480 MB), image 1.65 GB (CPU torch).
+- `use_safetensors=False` on load: otherwise transformers hangs fetching a .safetensors copy from a Hub PR.
+- Tests: `docker compose run --rm --no-deps ml-service pytest` (5 pass; `-e RUN_MODEL_TESTS=1` runs the real model).
+
+### Phase B — scoring pipeline: done
+- `ContentSentiment` model (`content_sentiment` table, migration `b3c41e7d9a20`): one row per
+  content (unique FK, cascade delete), label, score, 3 probabilities, model_name, analyzed_at.
+- `app/services/ml_client.py`: `SentimentClient.predict()`; any HTTP/parse/count error → `MlServiceError`.
+- `app/services/sentiment.py`: `score_unscored_content()` finds rows with no sentiment, batches of 32,
+  commits per batch (a crash loses at most one batch; next run resumes).
+- `python -m app.score [--limit N]` (backfill/CLI). Worker job is now ingest → score.
+- `ML_SERVICE_URL` setting (default `http://localhost:8001`; compose sets `http://ml-service:8001`).
+- Live: backfilled 788 rows in 37 s (204 neg / 446 neutral / 138 pos); worker run scored 115 new posts in ~5 s.
+- 41 backend tests pass.
+- Observed limits: some non-English Bluesky posts slip in (self-reported lang tags); general model
+  reads some domain-negative news (e.g. ransomware alerts) as neutral — consider FinBERT/domain models later.
+
+### Phase C — API: done
+- `ContentResponse.sentiment` (nested; `null` until scored). List queries eager-load it
+  (`selectinload`, one extra query per page instead of one per row) via `crud.content.content_list_query`.
+- `?sentiment=negative|neutral|positive` on `GET /content` and `GET /topics/{id}/content` (bad value → 422).
+- `GET /topics/{id}/sentiment` → total/scored counts, counts + percentages per label, average score.
+- Note: `label` is the most likely class, `score` is P(pos)−P(neg); a post can be "neutral" with score −0.45
+  when neutral and negative are nearly tied. Use `score` for averages/trends, `label` for filtering.
+- 48 backend tests pass. Live: topic ranking looks right (Security News avg −0.49 … Remote Jobs +0.54).
+
+### Phase D — verify: done
+- Fresh `docker compose down && up --build`: all 4 services start; worker ingests then scores on first run;
+  950/950 rows scored. Readme has a Sentiment section, ML test commands, and the Docker migrate step.
+- Known gap: migrations are not run automatically in Docker (`docker compose exec backend alembic upgrade head`).
+- On a brand-new machine the worker's first run may start before the model has downloaded; scoring then fails
+  for that run only and catches up 30 min later (by design: ingestion doesn't depend on ML).
+
+## In progress: v0.4 — Analytics
+Plan: A. language filter → B. sentiment trends API → C. trending/spike detection →
+D. module + dashboard overview endpoints. Deferred: alerts, AI summaries, recommendations, FinBERT.
+
+### Phase A — language filter: done
+- `app/services/language.py`: `lingua` detector over 16 candidate languages. Strips URLs/@mentions/#tags,
+  skips texts under 4 words, and only trusts a verdict with confidence ≥ 0.5. Uncertain posts are kept
+  (English sports posts full of team names scored 0.3–0.4 for random languages).
+- `ingest_posts` drops non-English posts; `IngestionResult.skipped_non_english` is logged.
+- `python -m app.clean_languages` dry-run lists stored non-English posts; `--delete` removes them
+  (sentiment rows cascade). Live dry run flagged 16 posts, all genuinely non-English — **not deleted yet**.
+- Docker images need a rebuild (`docker compose up --build`) to pick up `lingua-language-detector`.
+- Tests: 60 passing (`tests/test_language.py`).
+
+### Phase B — sentiment trends: done
+- `GET /api/v1/analytics/topics/{id}/trend` and `GET /api/v1/analytics/categories/{category}/trend`,
+  params `interval=day|hour` (default day), `days=1..90` (hourly capped at 14).
+- Each bucket: `total_content`, `scored_content`, `average_score` (null if none scored), label `counts`.
+  Buckets are UTC, oldest first, zero-filled so charts have no gaps; the last one is the current partial
+  hour/day. Bucketed by `published_at` in Python (`app/services/analytics.py`) — swap for a pre-aggregated
+  table if volume grows. Future-dated posts are excluded.
+- Verified live: finance daily trend −0.04 → −0.17 over Dec 2–4; cybersecurity hourly ≈ −0.24…−0.35.
+- Tests: 71 passing (`tests/test_analytics_trend.py`).
+
+### Phase C — trending / spike detection: done
+- `GET /api/v1/analytics/trending?hours=24&limit=10&min_posts=5&category=` (placed under `/analytics`
+  rather than the `/content/trending` in API_DESIGN.md, since it ranks topics, not content).
+- Per topic: `recent_count`, `baseline_average_count` (average per window over up to 7 earlier windows),
+  `spike_ratio = (recent+1)/(baseline+1)`, recent/baseline average score and `sentiment_shift`.
+- Baseline only counts windows since collection actually started (`min(scraped_at)` over topic posts).
+  With no baseline yet (`baseline_windows_used: 0`) ratios are null and topics rank by volume — the
+  honest answer until the worker has run >1 window length. The 2 old manual test rows have no topic,
+  so they don't distort this.
+- Tests: 76 passing (`tests/test_analytics_trending.py`).
+- Live data so far covers only Dec 4, so real spikes can't show until the worker has run for a few days.
+
+### Phase D — module + dashboard overviews: done
+- `GET /api/v1/modules/{category}?days=7`: category sentiment summary, daily trend, per-topic summaries
+  (busiest first), and the 5 most positive / most negative recent posts (only score > 0 / < 0).
+- `GET /api/v1/dashboard?days=7`: global sentiment, per-category summaries, top-5 trending topics (24h).
+- Both are built from one grouped (topic, label) query in `app/services/overview.py`, summed in Python.
+- Windows are by `published_at`. Live: 923 posts, avg −0.07; cybersecurity most negative (−0.38), jobs most positive (+0.16).
+- Not built (deferred): alerts, AI summaries, recommendations, search, watchlists, auth.
+- Tests: 83 passing (`tests/test_overview.py`).
+
+### Open items before closing v0.4
+- v0.3 + v0.4 are uncommitted.
+- 16 non-English posts + 2 manual test rows still in the DB (awaiting user's go-ahead to delete).
+- Rebuild Docker images (`docker compose up --build`) for `lingua`; run the worker for several days so trends/spikes have data.

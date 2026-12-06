@@ -40,3 +40,8 @@ class Content(Base):
     topic: Mapped["Topic"] = relationship(
     back_populates="contents"
     )
+
+    sentiment: Mapped["ContentSentiment | None"] = relationship(
+        back_populates="content",
+        cascade="all, delete-orphan",
+    )

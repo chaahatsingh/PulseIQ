@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.crud.content import content_list_query
 from app.models import Content, Topic
 from app.schemas.topic import TopicCreate
 
@@ -37,11 +38,12 @@ def get_or_create_topic(db: Session, name: str, category: str) -> Topic:
     return topic
 
 
-def get_content_for_topic(db: Session, topic_id: int, skip: int = 0, limit: int = 50) -> list[Content]:
+def get_content_for_topic(
+    db: Session, topic_id: int, skip: int = 0, limit: int = 50, sentiment_label: str | None = None
+) -> list[Content]:
     return (
-        db.query(Content)
+        content_list_query(db, sentiment_label)
         .filter(Content.topic_id == topic_id)
-        .order_by(Content.published_at.desc())
         .offset(skip)
         .limit(limit)
         .all()
