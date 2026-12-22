@@ -86,6 +86,16 @@ If the ML service is down, ingestion still saves posts; they are scored on a lat
 
 Buckets are UTC and include empty periods. Trends only fill in while the worker is running.
 
+## Dashboard
+
+React + TypeScript + Vite app in `frontend/`, served by the `frontend` Docker service (no local Node needed):
+
+```bash
+docker compose up -d frontend   # http://localhost:5173 (backend must be up too)
+```
+
+Pages: **Overview** (sentiment gauge, a card per module, trending topics), **module** (daily trend, per-topic table, most positive/negative posts) and **topic** (trend plus a filterable post list). A 7/30-day selector on each page is kept in the URL (`?days=30`). Modules in the sidebar come from the API, so a new category appears without a frontend change. See `frontend/README.md` for details.
+
 ## Tests
 
 ```bash

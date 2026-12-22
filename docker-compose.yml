@@ -40,6 +40,20 @@ services:
 
     restart: unless-stopped
 
+  frontend:
+    build: ./frontend
+    container_name: pulseiq-frontend
+
+    ports:
+      - "5173:5173"
+
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules  # keeps container-installed packages out of the bind mount
+
+    depends_on:
+      - backend
+
   ml-service:
     build: ./ml-service
     container_name: pulseiq-ml
@@ -80,3 +94,4 @@ services:
 volumes:
   postgres_data:
   ml_models:
+  frontend_node_modules:

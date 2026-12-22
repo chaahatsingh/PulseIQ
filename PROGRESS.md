@@ -5,7 +5,7 @@ _Last updated: 2026-12-04_
 Roadmap (from PROJECT_BLUEPRINT.md): v0.1 Setup → v0.2 Data Pipeline → v0.3 Sentiment →
 v0.4 Analytics → v0.5 Dashboard → v1.0 Production.
 
-## Current status: v0.4 (Analytics) — Phases A–D done (E: verify/commit pending); v0.3 + v0.4 work uncommitted
+## Current status: v0.4 (Analytics) — Phases A–D done and committed; v0.3 + v0.4 work uncommitted
 
 ### v0.1 — done (commit c366549)
 - Docs (`docs/`), Docker (backend + Postgres 16), FastAPI app with `/api/v1` routers.
@@ -130,7 +130,46 @@ D. module + dashboard overview endpoints. Deferred: alerts, AI summaries, recomm
 - Not built (deferred): alerts, AI summaries, recommendations, search, watchlists, auth.
 - Tests: 83 passing (`tests/test_overview.py`).
 
-### Open items before closing v0.4
-- v0.3 + v0.4 are uncommitted.
-- 16 non-English posts + 2 manual test rows still in the DB (awaiting user's go-ahead to delete).
-- Rebuild Docker images (`docker compose up --build`) for `lingua`; run the worker for several days so trends/spikes have data.
+### Housekeeping done (2026-12-06)
+- v0.3 + v0.4 committed by the user.
+- Deleted the 16 non-English posts and the 2 manual test rows; Docker images rebuilt (lingua included)
+  and the stack left running so the worker keeps collecting. Trends/spikes need a few days of history.
+- Next: v0.5 Dashboard (React) — propose a phase plan first. Check `docker compose ps` / worker logs if
+  collection looks stalled (the worker only runs while Docker is up).
+
+## v0.5 (Dashboard, React) — Phase A done: scaffold
+- `frontend/`: Vite + React 18 + TypeScript, React Router, TanStack Query, Recharts (installed, not used yet). Runs in Docker (`frontend` service, http://localhost:5173, hot reload via polling); no local Node needed.
+- Typed API client (`src/api/`) mirrors the backend schemas; sidebar lists modules from `/dashboard`.
+- Backend: CORS middleware (`CORS_ORIGINS` env, default `localhost:5173`, GET only).
+- Pages are placeholders (Overview shows a connectivity check).
+- Next: Phase B (dashboard page: sentiment gauge/split, category cards, trending list). Phase C module page, D topic page + polish, E verify in browser + docs.
+
+## v0.5 (Dashboard, React) — Phase B done: overview page
+- `DashboardPage` (from `/dashboard`): average-sentiment gauge, negative/neutral/positive split, a card per module (links to its page), and a trending list (empty-state when `baseline_windows_used` is 0).
+- Components in `frontend/src/components/`; score formatting/colour helpers in `src/lib/sentiment.ts`. Gauge and split are plain SVG/CSS (Recharts arrives in Phase C for the trend line).
+- Sentiment colours changed from red/green to orange/blue (+ grey neutral) so they stay distinguishable with colour-blindness; values always shown as text too. Palette checked with the dataviz validator (the grey neutral deliberately fails the chroma floor, as a diverging midpoint should).
+- Verified in the browser: all sections render with live data, no console errors.
+- Next: Phase C (module page: daily trend line, topic table, most positive/negative posts).
+
+## v0.5 (Dashboard, React) — Phase C done: module page
+- `ModulePage` (from `/modules/{category}`): gauge + split, daily trend charts, per-topic table, most positive / most negative posts (link to the original, open in a new tab).
+- Trend = two stacked Recharts charts sharing the x-axis (average score line with a zero reference; posts-per-day bars). Not one dual-axis chart: score and volume have different scales. Both use `scale="point"` + equal padding so days line up.
+- Daily buckets are UTC days and labelled as such; post timestamps are shown in local time. API timestamps have no "Z", so `lib/dates.ts` parses them as UTC.
+- Unknown category shows "No module called …" (the API 404).
+- Verified in the browser (finance, jobs): no console errors.
+- Next: Phase D (topic page with sentiment filter, 7/30-day selector, responsive + dark-mode polish).
+
+## v0.5 (Dashboard, React) — Phase D done: topic page + polish
+- `TopicPage` (`/topics/:id`): gauge/split and trend from `/analytics/topics/{id}/trend` (window totals summed from the daily buckets), plus the topic's posts from `/topics/{id}/content` with an All/Negative/Neutral/Positive filter and "Show more" (20 at a time).
+- 7/30-day selector on the overview, module and topic pages; the window lives in the URL (`?days=30`) so it survives reloads and is shareable.
+- Topic names in the module table and the trending list link to the topic page.
+- Verified in the browser: topic page, 30-day window, negative filter. Not yet verified: narrow/mobile widths and dark mode (the window resize tool didn't change the viewport; charts and cards use CSS variables, so dark mode should follow).
+- Next: Phase E (click through every page, mobile + dark-mode check, fix issues, readme/frontend README, final PROGRESS.md).
+
+## v0.5 (Dashboard, React) — Phase E done: verification and docs. v0.5 COMPLETE
+- Clicked through every sidebar module, a trending link to a topic page, the 30-day toggle, the topic sentiment filter and the 404 states; no console errors.
+- Checked at 390px wide (iframe harness, since the window-resize tool didn't change the viewport) in light and dark (dark vars forced from the stylesheet): no horizontal overflow, charts/cards/table readable.
+- Fixes from the pass: sidebar modules now sorted alphabetically (the API orders by volume, which reshuffled the sidebar per window); mobile nav is one scrollable row instead of three; topic table hides the split column on phones; `tsconfig.tsbuildinfo` gitignored.
+- Docs: Dashboard section in readme.md, `frontend/README.md` filled in.
+- Not tested: a real phone/OS dark-mode switch (dark was verified by applying the stylesheet's dark variables); no automated frontend tests yet (candidate for v1.0).
+- Next: v1.0 Production (hardening, deployment, frontend tests, CI). Nothing from v0.5 is committed yet.
